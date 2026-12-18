@@ -61,11 +61,15 @@
   /* ============ 游戏页 ============ */
   #gameScreen{display:none;}
   #gameScreen.show{display:block;}
-  #hud{position:sticky; top:0; z-index:120; display:flex; align-items:center; justify-content:space-between; gap:10px;
+  #hud{position:sticky; top:0; z-index:120; display:flex; align-items:center; justify-content:space-between;
+       gap:10px; row-gap:8px; flex-wrap:wrap;
        padding:10px 16px; background:rgba(255,255,255,.72); backdrop-filter:blur(10px);
        border-bottom:1px solid rgba(200,180,220,.35);}
-  .hudL,.hudR{display:flex; align-items:center; gap:8px; flex-wrap:wrap;}
-  .badge{background:linear-gradient(120deg,#ff7aa8,#b07bff); color:#fff; font-size:13px; font-weight:700;
+  .hudInfo{display:flex; align-items:center; gap:8px; min-width:0; flex-wrap:wrap; row-gap:8px;}
+  .hudActs{display:flex; align-items:center; gap:8px; flex:0 0 auto;}
+  .lbl{font-style:normal;}
+  .badge{display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; vertical-align:middle;
+         background:linear-gradient(120deg,#ff7aa8,#b07bff); color:#fff; font-size:13px; font-weight:700;
          padding:5px 12px; border-radius:999px; white-space:nowrap;}
   .pill{font-size:13px; color:#5d4d70; background:#fff; border:1px solid #eee3f7; border-radius:999px; padding:5px 12px; white-space:nowrap;}
   .pill b{color:#e4437a; font-variant-numeric:tabular-nums;}
@@ -73,6 +77,18 @@
              padding:6px 12px; transition:.15s; font-family:inherit;}
   .btn-ghost:hover{background:#fdf1f8; border-color:#ffc0d6;}
   .btn-ghost.on{background:linear-gradient(150deg,#fff2f7,#ffe0ec); border-color:#ffb3cd; color:#e4437a;}
+
+  /* 手机：顶部固定两行 —— 上面一行状态、下面一行操作，等宽对齐，避免乱换行 */
+  @media (max-width:760px){
+    #hud{display:grid; grid-template-columns:1fr; gap:7px; padding:9px 12px;}
+    .hudInfo{display:grid; gap:6px; flex-wrap:nowrap;
+             grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,.78fr) minmax(0,.85fr);}
+    .hudInfo .badge,.hudInfo .pill{display:block; height:28px; line-height:28px; padding:0 6px;
+      font-size:12px; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+    #hud .lbl{display:none;}
+    .hudActs{display:grid; grid-template-columns:repeat(4,1fr); gap:6px;}
+    .hudActs .btn-ghost{height:34px; padding:0 4px; font-size:13px;}
+  }
 
   #stageWrap{display:flex; justify-content:center; padding:14px 8px 28px;}
   #stageFrame{position:relative;}
@@ -223,15 +239,13 @@
 <!-- ================= 游戏页 ================= -->
 <section id="gameScreen" class="screen">
   <div id="hud">
-    <div class="hudL">
+    <div class="hudInfo">
       <span class="badge" id="hudLevel">10以内加减</span>
       <span class="pill" id="hudImg">樱花少女</span>
-    </div>
-    <div class="hudL">
-      <span class="pill">拼图 <b id="hudProgress">0/4</b></span>
+      <span class="pill"><i class="lbl">拼图 </i><b id="hudProgress">0/4</b></span>
       <span class="pill">⏱ <b id="hudTime">00:00</b></span>
     </div>
-    <div class="hudR">
+    <div class="hudActs">
       <button class="btn-ghost" id="btnRef">参考图</button>
       <button class="btn-ghost on" id="btnSound">🔊 音效</button>
       <button class="btn-ghost" id="btnRestart">重新拼</button>
@@ -668,6 +682,9 @@ function computeGeom(){
   var vh = window.innerHeight;
   var hudH = 64;
   var wide = vw >= 920;
+  // 屏幕宽度变化时切换难度标签的长/短写法，避免窄屏被省略号切断
+  var lvEl = document.getElementById('hudLevel');
+  if(lvEl && $('#gameScreen').classList.contains('show')) lvEl.textContent = hudLevelText();
   var n = state.pieceTotal || 4;
   var tcol, trow, gap, gx, cards = [];
   var S, stageW, stageH, cardSize, trayX, trayY, trayW, panel, titlePos;
@@ -1181,6 +1198,13 @@ function fmtTime(sec){
 function updateHud(){
   $('#hudProgress').textContent = state.placedCount + '/' + state.pieces.length;
 }
+// 窄屏顶部空间紧，难度用短名且去掉空格（"10以内·4块"），宽屏保留全名
+function hudLevelText(){
+  var L = LEVELS[state.level] || LEVELS[1];
+  return window.innerWidth < 760
+    ? L.short + '·' + state.pieceTotal + '块'
+    : L.name + ' · ' + state.pieceTotal + ' 块';
+}
 function startTimer(){
   state.t0 = Date.now();
   clearInterval(state.timerId);
@@ -1255,7 +1279,7 @@ function startRound(){
   $('#startScreen').classList.remove('show');
   $('#gameScreen').classList.add('show');
 
-  $('#hudLevel').textContent = LEVELS[state.level].name + ' · ' + state.pieceTotal + ' 块';
+  $('#hudLevel').textContent = hudLevelText();
   $('#hudImg').textContent = currentName();
 
   var cfg = PIECE_GRIDS[state.pieceTotal] || PIECE_GRIDS[4];
@@ -1400,3 +1424,4 @@ if(document.readyState === 'loading'){
 </script>
 </body>
 </html>
+
