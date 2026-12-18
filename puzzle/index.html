@@ -181,11 +181,28 @@
                  animation:spin .8s linear infinite;}
   @keyframes spin{to{transform:rotate(360deg);}}
   @media (max-width:520px){
-    .levels{grid-template-columns:1fr; gap:8px;}
-    .logo{font-size:26px;}
-    .panel{padding:18px 14px 20px; border-radius:20px;}
+    /* 手机：难度/块数改成三列一排放，整体压短，「开始拼图」不用滚很远 */
+    #startScreen.show{padding:16px 12px 32px;}
+    .logo{font-size:26px; margin:2px 0 4px;}
+    .sub{font-size:12.5px; margin:0 0 14px; line-height:1.7;}
+    .panel{padding:16px 14px 18px; border-radius:20px;}
+    .panel h3{font-size:14px; margin:0 0 9px;}
+    .panel h3 .num{width:20px; height:20px; font-size:11px; margin-right:6px;}
+    .levels{grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:16px;}
+    .level{padding:9px 4px; font-size:13px; border-radius:14px; line-height:1.3;}
+    .level span{font-size:11px; margin-top:2px;}
     .thumbs{grid-template-columns:repeat(2,1fr);}
+    .randomTip{font-size:12px; line-height:1.7; padding:10px 12px; margin-bottom:14px;}
+    .rules{font-size:12px; line-height:1.8; padding:10px 12px; margin-bottom:16px;}
+    .startBtn{padding:14px; font-size:17px;}
+    .tip{font-size:11.5px; line-height:1.7; margin-top:10px;}
     #qText{font-size:28px;}
+  }
+  /* 更窄的小屏（≤360）再收一点，保证三列文字不被截断 */
+  @media (max-width:360px){
+    .level{font-size:12px; padding:8px 2px;}
+    .level span{font-size:10.5px;}
+    .hudInfo .badge,.hudInfo .pill{font-size:11.5px;}
   }
 </style>
 </head>
@@ -1367,11 +1384,22 @@ function bindEvents(){
     else if(ev.key === 'Escape'){ closeMath(); }
   });
 
-  // 点遮罩关闭算式弹窗（刚弹出的 0.3 秒内不认，防止开窗那一下把自己关掉）
-  $('#mathModal').addEventListener('pointerdown', function(ev){
-    if(!mathReady()) return;
-    if(ev.target === $('#mathModal')) closeMath();
+  // 点空白处仍可关闭算式弹窗：必须是「按在遮罩上、几乎没移动、原地抬起」，
+  // 滑动/滚动/sheet 内部的点击都不算，避免误触把刚出的题目关掉
+  var mm = $('#mathModal');
+  var outsideDown = null;
+  mm.addEventListener('pointerdown', function(ev){
+    outsideDown = (mathReady() && ev.target === mm) ? {x:ev.clientX, y:ev.clientY} : null;
   });
+  mm.addEventListener('pointerup', function(ev){
+    var d = outsideDown;
+    outsideDown = null;
+    if(!d || !mathReady()) return;
+    if(ev.target !== mm) return;
+    if(Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 16) return;
+    closeMath();
+  });
+  mm.addEventListener('pointercancel', function(){ outsideDown = null; });
 
   $('#btnRef').addEventListener('click', function(){
     state.refOn = !state.refOn;
