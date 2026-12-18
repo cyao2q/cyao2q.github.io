@@ -156,6 +156,14 @@
   #btnHome{background:#f4eefb; color:#6b5b80;}
 
   #fx{position:fixed; inset:0; z-index:300; pointer-events:none;}
+  #loading{position:fixed; inset:0; z-index:400; display:none; align-items:center; justify-content:center;
+           background:rgba(250,246,255,.92);}
+  #loading.show{display:flex;}
+  #loading .loadBox{display:flex; align-items:center; gap:10px; font-size:14px; color:#8a7b9c;
+                    background:#fff; padding:14px 22px; border-radius:18px; box-shadow:0 16px 40px rgba(140,110,180,.2);}
+  #loading .spin{width:16px; height:16px; border-radius:50%; border:3px solid #ffd9e8; border-top-color:#ff7ba9;
+                 animation:spin .8s linear infinite;}
+  @keyframes spin{to{transform:rotate(360deg);}}
   @media (max-width:520px){
     .levels{grid-template-columns:1fr; gap:8px;}
     .logo{font-size:26px;}
@@ -195,7 +203,7 @@
     </div>
 
     <h3><span class="num">3</span>随机分配美少女图片</h3>
-    <div class="randomTip">每局从 <b>images</b> 文件夹的 4 张图里随机抽一张，游戏里不能挑图。<br>替换同名文件就等于换上你自己的美少女图。</div>
+    <div class="randomTip">每局从 <b>images</b> 文件夹的 4 张图里随机抽一张，游戏里不能挑图。<br>替换同名文件就等于换上你自己的美少女图（建议 ≤1200px、≤300KB，手机上打开更快）。</div>
 
     <button class="startBtn" id="startBtn">开 始 拼 图</button>
     <div class="tip">块数越多要答的题越多，拼图块会随机发到卡位里</div>
@@ -287,6 +295,8 @@
 
 <canvas id="fx"></canvas>
 
+<div id="loading"><div class="loadBox"><span class="spin"></span>图片加载中…</div></div>
+
 <script>
 (function(){
 'use strict';
@@ -338,6 +348,31 @@ function pickRandomImage(){
   if(!pool.length) pool = IMAGES;
   var pick = pool[Math.floor(Math.random()*pool.length)];
   state.imgId = pick.id;
+}
+
+/* =========================================================
+   图片预加载
+   ========================================================= */
+var imgCache = {};
+function loadImage(src){
+  if(!src) return Promise.resolve(null);
+  if(imgCache[src]) return Promise.resolve(imgCache[src]);
+  return new Promise(function(resolve){
+    var im = new Image();
+    function done(){ imgCache[src] = im; resolve(im); }
+    im.onload = function(){
+      if(im.decode){ im.decode().then(done, done); } else { done(); }
+    };
+    im.onerror = function(){ resolve(null); };
+    im.src = src;
+  });
+}
+// 先只下载不解码，后面用到时再 decode，省内存
+function warmImages(){
+  IMAGES.forEach(function(x){
+    var s = imgSrcOf(x.el);
+    if(s && !imgCache[s]){ var im = new Image(); im.src = s; }
+  });
 }
 
 /* =========================================================
@@ -846,22 +881,33 @@ function pieceOfSlot(slot){
 }
 
 function buildThumb(p, host, box){
-  var src = currentSrc();
-  var t = document.createElement('div');
-  t.className = 'thumb';
-  t.style.width = p.bbox.w + 'px';
-  t.style.height = p.bbox.h + 'px';
-  t.style.backgroundImage = 'url("' + src + '")';
-  t.style.backgroundSize = state.S + 'px ' + state.S + 'px';
-  t.style.backgroundPosition = (-p.bbox.x) + 'px ' + (-p.bbox.y) + 'px';
-  t.style.clipPath = 'path("' + p.localD + '")';
-  t.style.webkitClipPath = 'path("' + p.localD + '")';
+  // 直接从已解码的图里把这块抠成一张小 canvas：
+  // 不等浏览器再去下载/解码，手机上也不会出现「只画出一半」
   var k = Math.min(box * .92 / p.bbox.w, box * .92 / p.bbox.h);
-  t.style.transformOrigin = 'top left';
-  t.style.transform = 'scale(' + k + ')';
-  t.style.left = ((box - p.bbox.w * k)/2) + 'px';
-  t.style.top = ((box - p.bbox.h * k)/2) + 'px';
-  host.appendChild(t);
+  var w = Math.max(1, p.bbox.w * k), h = Math.max(1, p.bbox.h * k);
+  var c = fragmentCanvas(p, w, h);
+  c.className = 'thumb';
+  c.style.left = ((box - w)/2) + 'px';
+  c.style.top = ((box - h)/2) + 'px';
+  host.appendChild(c);
+}
+
+function fragmentCanvas(p, w, h){
+  var img = imgCache[currentSrc()];
+  var dpr = Math.min(window.devicePixelRatio || 1, 2);
+  var c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w * dpr));
+  c.height = Math.max(1, Math.round(h * dpr));
+  c.style.width = w + 'px';
+  c.style.height = h + 'px';
+  if(!img) return c;
+  var ctx = c.getContext('2d');
+  // 统一在「碎片包围盒坐标系」里画：路径和图都按 k 缩放，形状才对得上
+  var k = (w / p.bbox.w) * dpr;
+  ctx.scale(k, k);
+  try{ ctx.clip(new Path2D(p.localD)); }catch(e){}
+  ctx.drawImage(img, -p.bbox.x, -p.bbox.y, state.S, state.S);
+  return c;
 }
 
 function createGhosts(){
@@ -1177,8 +1223,24 @@ function finish(){
 /* =========================================================
    一轮游戏
    ========================================================= */
-function startRound(newImage){
+var loadingRound = false;
+// 进局前先把这张图下载 + 解码好，避免拼图块「只显示一半」
+function prepareRound(newImage){
+  if(loadingRound) return;
   if(newImage || !state.imgId) pickRandomImage();
+  var src = currentSrc();
+  if(imgCache[src]){ startRound(); return; }
+  loadingRound = true;
+  $('#loading').classList.add('show');
+  loadImage(src).then(function(){
+    loadingRound = false;
+    $('#loading').classList.remove('show');
+    startRound();
+  });
+}
+
+function startRound(){
+  if(!state.imgId) pickRandomImage();
 
   state.finished = false;
   state.placedCount = 0;
@@ -1238,7 +1300,7 @@ function buildStartScreen(){
 
   $('#startBtn').addEventListener('click', function(){
     ac();
-    startRound(true);
+    prepareRound(true);
   });
 }
 
@@ -1281,7 +1343,7 @@ function bindEvents(){
   });
 
   $('#btnRestart').addEventListener('click', function(){
-    startRound(false);   // 同一张图重拼
+    prepareRound(false);   // 同一张图重拼
   });
 
   $('#btnBack').addEventListener('click', function(){
@@ -1293,7 +1355,7 @@ function bindEvents(){
   });
 
   $('#btnAgain').addEventListener('click', function(){
-    startRound(true);    // 换一张随机图
+    prepareRound(true);    // 换一张随机图
   });
 
   $('#btnHome').addEventListener('click', function(){
@@ -1324,6 +1386,8 @@ function init(){
   buildStartScreen();
   bindEvents();
   $('#hudImg').textContent = currentName();
+  // 首页停留时先把 4 张图偷偷下载好，点开始就不用等
+  setTimeout(warmImages, 800);
 }
 
 if(document.readyState === 'loading'){
