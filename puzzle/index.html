@@ -333,6 +333,7 @@ var LEVELS = {
 var PIECE_GRIDS = { 4:[2,2], 6:[3,2], 9:[3,3] };
 
 function $(s,r){ return (r||document).querySelector(s); }
+function nowMs(){ return (window.performance && performance.now) ? performance.now() : Date.now(); }
 function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
 function r2(n){ return Math.round(n*100)/100; }
 
@@ -341,6 +342,7 @@ var state = {
   S:0, stageW:0, stageH:0, cardSize:0, k:1, wide:true,
   geo:null, pieces:[], cardEls:[], cardPieces:[0,1,2,3],
   question:null, answer:'', activeSlot:-1, lastQ:'',
+  mathReadyAt:0, mathOpenedAt:0,
   t0:0, timerId:null, mistakes:0, correct:0,
   sound:true, refOn:false, finished:false, placedCount:0
 };
@@ -997,6 +999,10 @@ function makeQuestion(level){
 }
 
 function openQuestion(slot){
+  var t = nowMs();
+  // 一次点按只认一次开窗：重复触发会换掉题目、重播弹出动画（看着像弹了两次）
+  if(t - (state.mathOpenedAt || 0) < 250) return;
+  state.mathOpenedAt = t;
   state.activeSlot = slot;
   state.question = makeQuestion(state.level);
   state.answer = '';
@@ -1008,14 +1014,22 @@ function openQuestion(slot){
   $('#qPanel').classList.remove('shake');
   centerModals();
   $('#mathModal').classList.add('show');
+  // 开窗的这一下要封口：点卡位的手可能继续落到刚出现的数字键或遮罩上，
+  // 会凭空多出个 "0"，甚至把弹窗立刻关掉（看起来像闪一下、弹了两次）
+  state.mathReadyAt = nowMs() + 320;
   tone(660,.06,'sine',.05,0);
 }
 
+// 弹窗刚出现的一小段时间内不接受触摸
+function mathReady(){ return nowMs() >= (state.mathReadyAt || 0); }
+
 function closeMath(){
   $('#mathModal').classList.remove('show');
+  state.answer = '';
 }
 
 function pressKey(k){
+  if(!mathReady()) return;
   var inp = $('#qInput');
   if(k === 'del'){
     state.answer = state.answer.slice(0,-1);
@@ -1025,8 +1039,8 @@ function pressKey(k){
   }
   if(k === 'ok'){ submitAnswer(); return; }
   if(state.answer.length >= 2) return;
-  if(state.answer === '0' && k === '0') return;
-  state.answer += k;
+  // 首位是 0 时再按数字就直接替换，不再显示成 "05"
+  state.answer = state.answer === '0' ? String(k) : state.answer + String(k);
   inp.textContent = state.answer;
   inp.className = '';
   tone(520 + Number(k)*40, .05, 'sine', .04, 0);
@@ -1084,6 +1098,8 @@ var drag = null;
 function onCardDown(ev, slot){
   ev.preventDefault();
   if(state.finished) return;
+  // 弹窗已经打开时，落到卡位上的多余触摸一律忽略，避免同一题弹两次
+  if($('#mathModal').classList.contains('show') || $('#winModal').classList.contains('show')) return;
   var p = pieceOfSlot(slot);
   if(!p) return;
   if(!p.revealed){ openQuestion(slot); return; }
@@ -1273,6 +1289,8 @@ function startRound(){
   state.answer = '';
   state.activeSlot = -1;
   state.lastQ = '';
+  state.mathOpenedAt = 0;
+  state.mathReadyAt = 0;
 
   $('#winModal').classList.remove('show');
   $('#mathModal').classList.remove('show');
@@ -1334,6 +1352,7 @@ function buildStartScreen(){
 function bindEvents(){
   var pad = $('#pad');
   pad.addEventListener('click', function(ev){
+    if(!mathReady()) return;
     var t = ev.target;
     if(!t || !t.getAttribute) return;
     var k = t.getAttribute('data-k');
@@ -1348,8 +1367,9 @@ function bindEvents(){
     else if(ev.key === 'Escape'){ closeMath(); }
   });
 
-  // 点遮罩关闭算式弹窗
+  // 点遮罩关闭算式弹窗（刚弹出的 0.3 秒内不认，防止开窗那一下把自己关掉）
   $('#mathModal').addEventListener('pointerdown', function(ev){
+    if(!mathReady()) return;
     if(ev.target === $('#mathModal')) closeMath();
   });
 
